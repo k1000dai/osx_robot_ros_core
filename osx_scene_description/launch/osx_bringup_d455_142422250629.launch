@@ -16,16 +16,38 @@
     <arg name="camera_width"       value="$(arg camera_width)"/>
     <arg name="camera_height"      value="$(arg camera_height)"/>
     <arg name="initial_reset"      value="$(arg initial_reset)"/>
-    <!-- AE/AWB OFF。2026-08-10 に白紙基準で実測チューニング
-         (exposure=31, WB=4300K, gamma=450, saturation=60)。
-         白紙 ROI の R/G・B/G を 1.0 に合わせる 5x5 格子掃引で決定。
-         旧値 exposure=60 は白飛びしており、クリップ由来のマゼンタかぶりが出ていた。
-         saturation は 70→60。色ノイズ (暗部の色差の時間ばらつき) が
-         3.16→2.11 と 33% 減。65 以上はノイズ増が急になるため 60 で止めた。
-         NeRF のフローター低減が目的。照明条件が変わった場合は再調整が必要。 -->
+    <!-- 2026-08-21: 色として正しい値 (2026-08-17 測定) を適用した。
+
+         !! これ以前は「学習データと一致する値」(exposure=31 / WB=4300K) を
+         意図的に据え置いていた。pi05 (pick_plate_mug, 30 episodes) の学習データは
+         2026-08-14 にその旧設定で収集されているため、現行 checkpoint
+         pi05_ur5e_pick_plate_mug_30k とは入力分布が一致しなくなった。
+         あの checkpoint で推論する場合は exposure=31 / WB=4300 に戻すこと。
+         新しくデータを収集する場合は本設定のまま収集し、そのデータで学習し直すこと。
+         両者を混ぜないこと。 !!
+
+         2026-08-21 の適用前後の実測 (白紙を置かず、輝度上位 5% を白基準の代用):
+           exposure=31 / WB=4300 : clip 12.38%, R/G 1.155, B/G 1.158, err 0.313
+           exposure=20 / WB=4700 : clip  1.48%, R/G 0.969, B/G 1.047, err 0.078
+         err は 2026-08-17 の測定値 0.076 とほぼ一致し、照明条件は変わっていない。
+         旧設定でマゼンタかぶりが出ていたのは R と B が 254 に貼り付いていたため
+         (R 253.3 / G 219.3 / B 253.9)。適用後は解消。
+         白紙 ROI での正式な検証は未実施 (~/camera_calib.md の手順 6)。
+
+         2026-08-17 測定の根拠:
+         exposure: 崖は 25 (clip 0.7%) と 31 (clip 82%) の間。輝度 190〜210 に
+         収まるのは 16/18/20 で、そのうち暗部の潰れが最小 (1.99%) の 20 を採用。
+         WB: 2800〜6400K を 200K 刻み、次いで 4600〜4800K を 50K 刻みで掃引。
+         4700K で誤差 |R/G-1|+|B/G-1| = 0.076 が最小 (旧値 4300K では 0.163)。
+         B/G は 0.992 まで合うが R/G は 0.932 で頭打ち。R 不足は光源のスペクトル
+         由来で white_balance では補正しきれない。
+         saturation: 55→60 の色ノイズ増は +1.3% だが 60→65 で +27%。膝は 60 と 65
+         の間にあり、2026-08-10 の測定と同じ結論。据え置き。
+
+         照明条件が変わった場合は再調整が必要 (~/camera_calib.md 参照)。 -->
     <arg name="rgb_lock_settings"  value="true"/>
-    <arg name="rgb_exposure"       value="31"/>
-    <arg name="rgb_white_balance"  value="4300"/>
+    <arg name="rgb_exposure"       value="20"/>
+    <arg name="rgb_white_balance"  value="4700"/>
     <arg name="rgb_gain"           value="64"/>
     <arg name="rgb_gamma"          value="450"/>
     <arg name="rgb_saturation"     value="60"/>

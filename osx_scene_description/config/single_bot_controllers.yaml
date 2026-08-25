@@ -1,0 +1,134 @@
+# Controller config for a SINGLE, UNPREFIXED robot.
+#
+# Derived from a_bot_controllers.yaml. Two differences, both required by
+# osx_bilateral teleop, whose src/teleop/robot.py hardcodes
+# CompliantController(namespace=None, joint_names_prefix=None, ee_link="tool0"):
+#
+#   1. joint names carry no a_bot_ prefix
+#   2. the compliance controller frames are tool0 / base_link / wrist_3_link
+#
+# Use together with:
+#   roslaunch osx_scene_description connect_real_robot_single.launch \
+#       ns:=/ use_tf_prefix:=false \
+#       controller_config_file:=$(rospack find osx_scene_description)/config/single_bot_controllers.yaml \
+#       robot_description_file:=$(rospack find ur_description)/launch/load_ur5e.launch
+
+# Settings for ros_control control loop
+hardware_control_loop:
+   loop_hz: &loop_hz 500
+
+# Settings for ros_control hardware interface
+ur_hardware_interface:
+   joints: &robot_joints
+     - shoulder_pan_joint
+     - shoulder_lift_joint
+     - elbow_joint
+     - wrist_1_joint
+     - wrist_2_joint
+     - wrist_3_joint
+
+# Publish all joint states ----------------------------------
+joint_state_controller:
+   type:         joint_state_controller/JointStateController
+   publish_rate: 500
+
+# Publish wrench ----------------------------------
+force_torque_sensor_controller:
+   type:         force_torque_sensor_controller/ForceTorqueSensorController
+   publish_rate: 500
+
+# Publish speed_scaling factor
+speed_scaling_state_controller:
+   type:         scaled_controllers/SpeedScalingStateController
+   publish_rate: 500
+
+# Joint Trajectory Controller - position based -------------------------------
+# For detailed explanations of parameter see http://wiki.ros.org/joint_trajectory_controller
+scaled_pos_joint_traj_controller:
+   type: position_controllers/ScaledJointTrajectoryController
+   joints: *robot_joints
+   constraints:
+      goal_time: 0.6
+      stopped_velocity_tolerance: 0.05
+      shoulder_pan_joint: {trajectory: 0.4, goal: 0.2}
+      shoulder_lift_joint: {trajectory: 0.4, goal: 0.2}
+      elbow_joint: {trajectory: 0.4, goal: 0.2}
+      wrist_1_joint: {trajectory: 0.4, goal: 0.2}
+      wrist_2_joint: {trajectory: 0.4, goal: 0.2}
+      wrist_3_joint: {trajectory: 0.4, goal: 0.2}
+   stop_trajectory_duration: 0.5
+   state_publish_rate: *loop_hz
+   action_monitor_rate: 20
+
+pos_joint_traj_controller:
+   type: position_controllers/JointTrajectoryController
+   joints: *robot_joints
+   constraints:
+      goal_time: 0.6
+      stopped_velocity_tolerance: 0.05
+      shoulder_pan_joint: {trajectory: 0.4, goal: 0.2}
+      shoulder_lift_joint: {trajectory: 0.4, goal: 0.2}
+      elbow_joint: {trajectory: 0.4, goal: 0.2}
+      wrist_1_joint: {trajectory: 0.4, goal: 0.2}
+      wrist_2_joint: {trajectory: 0.4, goal: 0.2}
+      wrist_3_joint: {trajectory: 0.4, goal: 0.2}
+   stop_trajectory_duration: 0.5
+   state_publish_rate: *loop_hz
+   action_monitor_rate: 20
+
+cartesian_compliance_controller:
+   type: "position_controllers/CartesianComplianceController"
+   # a_bot_controllers.yaml uses a_bot_gripper_tip_link here. teleop asks for
+   # tool0, which is the flange rather than the gripper tip, so the tool mass and
+   # centre of mass below are expressed relative to a different point than they
+   # were for a_bot. Re-measure them if a gripper is mounted.
+   end_effector_link: "tool0"
+   robot_base_link: "base_link"
+   ft_sensor_ref_link: "wrist_3_link"
+   compliance_ref_link: "wrist_3_link"
+   target_frame_topic: "target_frame"
+   joints: *robot_joints
+
+   stiffness: # w.r.t. compliance_ref_link
+      trans_x: 500
+      trans_y: 500
+      trans_z: 500
+      rot_x: 20
+      rot_y: 20
+      rot_z: 20
+
+      use_parallel_force_position_control: True
+
+      sel_x: 1.0 # motion control only
+      sel_y: 1.0
+      sel_z: 1.0 # force control
+      sel_ax: 1.0
+      sel_ay: 1.0
+      sel_az: 1.0
+
+   solver:
+      error_scale: 0.1
+      iterations: 1
+
+   pd_gains:
+      trans_x: {p: 0.05}
+      trans_y: {p: 0.05}
+      trans_z: {p: 0.05}
+      rot_x: {p: 0.01}
+      rot_y: {p: 0.01}
+      rot_z: {p: 0.01}
+
+   gravity:
+      x: 0
+      y: 0
+      z: 0
+
+   tool:
+      # Mass of everything that's mounted after the sensor.
+      mass: 1.380
+
+      # The center of mass in the ft_sensor_ref_link.
+      # Take a measure and try to estimate that as good as possible.
+      com_x: 0.0
+      com_y: -0.014
+      com_z: 0.064

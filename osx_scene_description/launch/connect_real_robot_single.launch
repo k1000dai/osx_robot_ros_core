@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<!--
+  Connects a SINGLE real UR robot.
+
+  osx_arms_bringup.launch always brings up both a_bot and b_bot, so on a
+  one-arm cell half of its driver stack hangs waiting for a robot that is not
+  there. This file brings up exactly one arm.
+
+  Defaults are root namespace and no tf_prefix, which is what osx_bilateral's
+  teleop requires: src/teleop/robot.py constructs
+  CompliantController(namespace=None, joint_names_prefix=None, ee_link="tool0"),
+  so it looks for /controller_manager and unprefixed joint names.
+
+  Usage:
+    roslaunch osx_scene_description connect_real_robot_single.launch
+    roslaunch osx_scene_description connect_real_robot_single.launch robot_ip:=192.168.55.20
+
+  To opt back in to the a_bot-style namespaced layout:
+    roslaunch osx_scene_description connect_real_robot_single.launch \
+        ns:=a_bot tf_prefix:=a_bot_ \
+        controller_config_file:=$(find osx_scene_description)/config/a_bot_controllers.yaml \
+        robot_description_file:=$(find osx_scene_description)/launch/base_scene_upload.launch
+-->
+<launch>
+
+  <arg name="robot_ip" default="192.168.55.20" doc="IP address by which the robot can be reached."/>
+  <arg name="robot_name" default="a_bot" doc="Only selects the default calibration file; it no longer drives the namespace or tf_prefix."/>
+  <!-- Root namespace and empty prefix by default. A non-empty value can still be
+       passed on the command line (ns:=a_bot tf_prefix:=a_bot_); the reverse is not
+       possible, since roslaunch treats an empty command-line value as unset and
+       falls back to the default. That is why empty is the default here. -->
+  <arg name="ns" default="/" doc="ROS namespace for the driver."/>
+  <arg name="tf_prefix" default="" doc="tf_prefix used for the robot."/>
+
+  <!-- Enables direct UR script commands in ur_routines/ur_skills. Cannot be used in simulation. -->
+  <param name="use_real_robot" type="bool" value="true"/>
+
+  <!-- Ports. Defaults match the a_bot set in osx_arms_bringup.launch. -->
+  <arg name="reverse_port" default="50001" doc="Port opened by the driver for direct communication with the robot controller."/>
+  <arg name="script_sender_port" default="50002" doc="Port the driver offers the program's URScript on. If the robot cannot connect here, `External Control` stops immediately."/>
+  <arg name="trajectory_port" default="50005" doc="Port opened by the driver to receive complete trajectories."/>
+  <arg name="script_command_port" default="50006" doc="Port used for forwarding script commands to the robot."/>
+
+  <!-- NOTE: calibration is recorded per physical robot. If this robot is not the
+       one $(arg robot_name)_calibration.yaml came from, the driver logs a
+       calibration mismatch warning. Override with kinematics_config:=<file>. -->
+  <arg name="kinematics_config" default="$(find osx_scene_description)/config/$(arg robot_name)_calibration.yaml" doc="Kinematics config used for calibration correction."/>
+  <!-- Unprefixed controllers, and a plain single-arm description. base_scene_upload
+       builds the two-arm scene with a_bot_/b_bot_ prefixed links, which does not
+       match unprefixed joint names. -->
+  <arg name="controller_config_file" default="$(find osx_scene_description)/config/single_bot_controllers.yaml" doc="Config file defining the ROS-Control controllers."/>
+  <arg name="robot_description_file" default="$(find ur_description)/launch/load_ur5e.launch" doc="Robot description launch file."/>
+
+  <arg name="controllers" default="joint_state_controller scaled_pos_joint_traj_controller speed_scaling_state_controller force_torque_sensor_controller" doc="Controllers activated by default."/>
+  <arg name="stopped_controllers" default="pos_joint_traj_controller cartesian_compliance_controller" doc="Controllers loaded but not started."/>
+  <arg name="headless_mode" default="false" doc="Send URScript automatically. Requires the robot to be in remote-control mode; the URCap is then not needed."/>
+  <arg name="robot_receive_timeout" default="0.2" doc="Timeout for the robot to respond to a command."/>
+
+  <arg name="use_tool_communication" default="false" doc="On e-Series robots tool communication can be enabled with this argument."/>
+  <arg name="tool_device_name" default="/tmp/ttyUR_$(arg robot_name)"/>
+  <arg name="tool_tcp_port" default="54321"/>
+  <arg name="tool_voltage" default="0"/>
+  <arg name="tool_parity" default="0"/>
+  <arg name="tool_baud_rate" default="115200"/>
+  <arg name="tool_stop_bits" default="1"/>
+  <arg name="tool_rx_idle_chars" default="1.5"/>
+  <arg name="tool_tx_idle_chars" default="3.5"/>
+
+  <!-- Required by osx_bilateral teleop. RobotInterface._setup_gripper() builds a
+       RobotiqGripperController whenever gripper_type is "robotiq" (the teleop
+       default), and that connects to the 'gripper_action_controller' action
+       server. Without this the run logs "Unable to connect to ROBOTIQ gripper".
+       The arm itself is built with gripper_type=None, which is a separate path. -->
+  <arg name="use_gripper" default="true" doc="Bring up the Robotiq gripper, reached through the same robot IP."/>
+  <!-- Follows the driver namespace: the action server name is unqualified, so with
+       ns:=/ the gripper has to be at the root too. -->
+  <arg name="gripper_ns" default="$(arg ns)" doc="Namespace for the gripper nodes."/>
+  <arg name="gripper_config" default="cmodel_action_controller_140" doc="Use cmodel_action_controller_85 for the 2F-85 gripper."/>
+  <arg name="use_ft_filter" default="true" doc="Run the force-torque filter node."/>
+
+  <arg name="debug" default="false" doc="If true, start the driver inside gdb."/>
+
+  <!-- No -ns, so the filter publishes /wrench/filtered. teleop subscribes to
+       /wrench/filtered and builds its arm with ft_topic="wrench". -->
+  <node if="$(arg use_ft_filter)" name="ft_filter" pkg="ur_control" type="ft_filter.py"
+        args="-z -t wrench" output="screen"/>
+
+  <!-- Gripper -->
+  <include if="$(arg use_gripper)" file="$(find robotiq_control)/launch/urcap_cmodel_action_controller.launch">
+    <arg name="namespace" value="$(arg gripper_ns)"/>
+    <arg name="gripper_prefix" value="$(arg tf_prefix)"/>
+    <arg name="address" value="$(arg robot_ip)"/>
+    <arg name="config" value="$(arg gripper_config)"/>
+  </include>
+
+  <!-- Robot model -->
+  <include file="$(arg robot_description_file)"/>
+
+  <!-- Convert joint states to /tf transforms -->
+  <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher"/>
+
+  <!-- Driver. Everything inside resolves relative to $(arg ns), so ns:=/ puts the
+       controller_manager at /controller_manager rather than /<ns>/controller_manager.
+       Relative names are used deliberately: "/$(arg ns)/foo" would become "//foo"
+       when ns is /. -->
+  <group ns="$(arg ns)">
+    <param name="ur_hardware_interface/dashboard/receive_timeout" type="double" value="3.0"/>
+
+    <!-- Centralize joint states so /joint_states feeds robot_state_publisher. -->
+    <remap from="joint_states" to="/joint_states"/>
+    <remap from="cartesian_compliance_controller/ft_sensor_wrench" to="wrench/filtered"/>
+
+    <include file="$(find osx_scene_description)/launch/ur_common.launch">
+    <arg name="debug" value="$(arg debug)"/>
+    <arg name="use_tool_communication" value="$(arg use_tool_communication)"/>
+    <arg name="controller_config_file" value="$(arg controller_config_file)"/>
+    <arg name="robot_description_file" value="$(arg robot_description_file)"/>
+    <arg name="kinematics_config" value="$(arg kinematics_config)"/>
+    <arg name="robot_ip" value="$(arg robot_ip)"/>
+    <arg name="reverse_port" value="$(arg reverse_port)"/>
+    <arg name="script_sender_port" value="$(arg script_sender_port)"/>
+    <arg name="trajectory_port" value="$(arg trajectory_port)"/>
+    <arg name="script_command_port" value="$(arg script_command_port)"/>
+    <arg name="tf_prefix" value="$(arg tf_prefix)"/>
+    <arg name="controllers" value="$(arg controllers)"/>
+    <arg name="stopped_controllers" value="$(arg stopped_controllers)"/>
+    <arg name="headless_mode" value="$(arg headless_mode)"/>
+    <arg name="tool_voltage" value="$(arg tool_voltage)"/>
+    <arg name="tool_parity" value="$(arg tool_parity)"/>
+    <arg name="tool_baud_rate" value="$(arg tool_baud_rate)"/>
+    <arg name="tool_stop_bits" value="$(arg tool_stop_bits)"/>
+    <arg name="tool_rx_idle_chars" value="$(arg tool_rx_idle_chars)"/>
+    <arg name="tool_tx_idle_chars" value="$(arg tool_tx_idle_chars)"/>
+    <arg name="tool_device_name" value="$(arg tool_device_name)"/>
+    <arg name="tool_tcp_port" value="$(arg tool_tcp_port)"/>
+    <arg name="robot_receive_timeout" value="$(arg robot_receive_timeout)"/>
+    </include>
+  </group>
+
+</launch>

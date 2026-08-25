@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<!--
+  Bring up the two cameras that are currently wired: d455_1 and d405.
+
+    roslaunch osx_scene_description osx_bringup_d405_d455_1.launch
+
+  Serial / port map at the time of writing:
+    d455_1  142422250629  USB 4-2  (controller 10:00.3)
+    d405    230422272888  USB 6-1  (controller 10:00.4)
+
+  They sit on different USB controllers, so both run at 1280x720 @30 without
+  contending. osx_bringup_d455s.launch uses 640x480 @15 instead because it is
+  written for four cameras sharing bandwidth.
+
+  Note: osx_bringup_d455s.launch staggers startup with timed_roslaunch to avoid
+  USB enumeration contention. That package is NOT present in this workspace
+  (rospack can't find it), so this file includes both launches directly. With
+  two cameras on separate controllers that has tested fine; if you ever see one
+  camera fail to enumerate on startup, launch them in two terminals a few
+  seconds apart rather than reinstating timed_roslaunch.
+-->
+<launch>
+  <arg name="camera_fps"    default="30"/>
+  <arg name="camera_width"  default="1280"/>
+  <arg name="camera_height" default="720"/>
+  <arg name="initial_reset" default="false"/>
+
+  <arg name="enable_d455_1" default="true"/>
+  <arg name="enable_d405"   default="true"/>
+
+  <!-- Deliberately separate, because the two cameras differ here:
+       d455_1 has config/camera_calibration/base_link-to-d455_1_color_optical_frame.yaml,
+       so it publishes the recorded hand-eye transform.
+       d405 has no such file, and publish_handeye_calibration.py raises
+       FileNotFoundError when one is missing, so it publishes its own TF tree
+       instead. Flip d405_calibration_mode to false once a calibration exists. -->
+  <arg name="d455_1_calibration_mode" default="false"/>
+  <arg name="d405_calibration_mode"   default="true"/>
+
+  <!-- d455_1 (serial 142422250629) -->
+  <include if="$(arg enable_d455_1)"
+           file="$(find osx_scene_description)/launch/osx_bringup_d455_142422250629.launch">
+    <arg name="camera_fps"       value="$(arg camera_fps)"/>
+    <arg name="camera_width"     value="$(arg camera_width)"/>
+    <arg name="camera_height"    value="$(arg camera_height)"/>
+    <arg name="initial_reset"    value="$(arg initial_reset)"/>
+    <arg name="calibration_mode" value="$(arg d455_1_calibration_mode)"/>
+  </include>
+
+  <!-- d405 (serial 230422272888) -->
+  <include if="$(arg enable_d405)"
+           file="$(find osx_scene_description)/launch/osx_bringup_d405_230422272888.launch">
+    <arg name="camera_fps"       value="$(arg camera_fps)"/>
+    <arg name="camera_width"     value="$(arg camera_width)"/>
+    <arg name="camera_height"    value="$(arg camera_height)"/>
+    <arg name="initial_reset"    value="$(arg initial_reset)"/>
+    <arg name="calibration_mode" value="$(arg d405_calibration_mode)"/>
+  </include>
+</launch>

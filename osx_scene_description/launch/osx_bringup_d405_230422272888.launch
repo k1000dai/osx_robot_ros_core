@@ -1,37 +1,39 @@
 <?xml version="1.0"?>
-<!-- Bring up the close-range D405 currently installed on this system. -->
-<launch>
-  <arg name="camera_name"       default="d405"/>
-  <arg name="camera_serial_no"  default="230422272888"/>
-  <arg name="camera_width"      default="848"/>
-  <arg name="camera_height"     default="480"/>
-  <arg name="camera_fps"        default="30"/>
-  <arg name="align_depth"       default="true"/>
-  <arg name="enable_pointcloud" default="true"/>
-  <arg name="publish_tf"        default="true"/>
-  <arg name="initial_reset"     default="false"/>
+<!--
+  D405 (serial 230422272888) single-camera bringup.
+  Mirrors the osx_bringup_d455_<serial>.launch files.
 
-  <include file="$(find realsense2_camera)/launch/rs_camera.launch">
-    <arg name="camera"            value="$(arg camera_name)"/>
-    <arg name="tf_prefix"         value="$(arg camera_name)"/>
-    <arg name="serial_no"         value="$(arg camera_serial_no)"/>
-    <arg name="device_type"       value="d405"/>
-    <arg name="depth_width"       value="$(arg camera_width)"/>
-    <arg name="depth_height"      value="$(arg camera_height)"/>
-    <arg name="depth_fps"         value="$(arg camera_fps)"/>
-    <arg name="color_width"       value="$(arg camera_width)"/>
-    <arg name="color_height"      value="$(arg camera_height)"/>
-    <arg name="color_fps"         value="$(arg camera_fps)"/>
-    <arg name="enable_depth"      value="true"/>
-    <arg name="enable_color"      value="true"/>
-    <arg name="enable_infra"      value="false"/>
-    <arg name="enable_infra1"     value="false"/>
-    <arg name="enable_infra2"     value="false"/>
-    <arg name="enable_confidence" value="false"/>
-    <arg name="enable_sync"       value="true"/>
-    <arg name="align_depth"       value="$(arg align_depth)"/>
-    <arg name="enable_pointcloud" value="$(arg enable_pointcloud)"/>
-    <arg name="publish_tf"        value="$(arg publish_tf)"/>
-    <arg name="initial_reset"     value="$(arg initial_reset)"/>
+  Two deliberate differences from the D455 entries:
+
+  1. calibration_mode defaults to true. With calibration_mode:=false the launch
+     runs publish_camera_calibration.launch, which reads
+     config/camera_calibration/base_link-to-<child>.yaml and raises
+     FileNotFoundError if it is absent (publish_handeye_calibration.py:31).
+     No calibration has been recorded for this camera yet, so the camera
+     publishes its own TF tree instead. Once a hand-eye calibration exists as
+     base_link-to-d405_color_optical_frame.yaml, flip this default to false.
+
+  2. rgb_lock_settings is left at its default (false). The locked AE/AWB values
+     in the D455 entries were measured on those cameras against a white
+     reference, and the D405 derives colour from its stereo imagers rather than
+     a separate RGB sensor, so those values do not carry over.
+-->
+<launch>
+  <arg name="calibration_mode" default="true"/>
+  <arg name="camera_fps"       default="30"/>
+  <arg name="camera_width"     default="1280"/>
+  <arg name="camera_height"    default="720"/>
+  <arg name="initial_reset"    default="false"/>
+
+  <include file="$(find osx_scene_description)/launch/osx_bringup_single_camera.launch">
+    <arg name="camera_name"        value="d405"/>
+    <arg name="calibration_parent" value="base_link"/>
+    <arg name="calibration_child"  value="d405_color_optical_frame"/>
+    <arg name="camera_serial_no"   value="230422272888"/>
+    <arg name="calibration_mode"   value="$(arg calibration_mode)"/>
+    <arg name="camera_fps"         value="$(arg camera_fps)"/>
+    <arg name="camera_width"       value="$(arg camera_width)"/>
+    <arg name="camera_height"      value="$(arg camera_height)"/>
+    <arg name="initial_reset"      value="$(arg initial_reset)"/>
   </include>
 </launch>
